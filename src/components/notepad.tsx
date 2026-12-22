@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import autoAnimate, { type AutoAnimationPlugin } from "@formkit/auto-animate";
 import {
   ChevronLeft,
   PanelLeftClose,
@@ -21,8 +22,30 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
 const iconButton =
   "grid size-10 cursor-pointer place-items-center rounded-lg hover:bg-white/5 disabled:pointer-events-none disabled:opacity-30";
 
+const animateRow: AutoAnimationPlugin = (row, action, before, after) => {
+  // Fade out the old title before the next row slides into its place.
+  if (action === "remove") {
+    row.setAttribute("inert", "");
+    return new KeyframeEffect(row, [{ opacity: 1 }, { opacity: 0 }], 95);
+  }
+  if (action === "add") {
+    return new KeyframeEffect(row, [{ opacity: 0 }, { opacity: 1 }], {
+      delay: 90,
+      duration: 130,
+      fill: "backwards",
+    });
+  }
+  const offset = before && after ? before.top - after.top : 0;
+  return new KeyframeEffect(
+    row,
+    [{ transform: `translateY(${offset}px)` }, { transform: "none" }],
+    { duration: 230, easing: "cubic-bezier(0.45, 0, 0.2, 1)" },
+  );
+};
+
 export function Notepad({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
+  const list = useRef<HTMLElement>(null);
   const title = useRef<HTMLInputElement>(null);
   const body = useRef<HTMLTextAreaElement>(null);
   const [showList, setShowList] = useState(false);
@@ -33,6 +56,22 @@ export function Notepad({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     dialog.current?.showModal();
+    const sidebar = list.current;
+    if (!sidebar) return;
+    const motion = matchMedia(
+      "(min-width: 48rem) and (prefers-reduced-motion: no-preference)",
+    );
+    let animation: ReturnType<typeof autoAnimate> | undefined;
+    const syncMotion = () => {
+      animation?.destroy?.();
+      animation = motion.matches ? autoAnimate(sidebar, animateRow) : undefined;
+    };
+    syncMotion();
+    motion.addEventListener("change", syncMotion);
+    return () => {
+      motion.removeEventListener("change", syncMotion);
+      animation?.destroy?.();
+    };
   }, []);
 
   useEffect(() => {
@@ -47,8 +86,14 @@ export function Notepad({ onClose }: { onClose: () => void }) {
     );
   }
 
-  function close() {
-    if (canClose()) dialog.current?.close();
+  async function close() {
+    const element = dialog.current;
+    if (!element || element.inert || !canClose()) return;
+
+    // Keep the native dialog open until the exit transition finishes.
+    element.inert = true;
+    await Promise.allSettled(element.getAnimations().map((a) => a.finished));
+    element.close();
   }
 
   return (
@@ -57,7 +102,8 @@ export function Notepad({ onClose }: { onClose: () => void }) {
       aria-label="Notes"
       onClose={onClose}
       onCancel={(event) => {
-        if (!canClose()) event.preventDefault();
+        event.preventDefault();
+        close();
       }}
       onClick={(event) => {
         if (event.target === event.currentTarget) close();
@@ -113,7 +159,8 @@ export function Notepad({ onClose }: { onClose: () => void }) {
               aria-label="New note"
               className={iconButton}
               onClick={() => {
-                create();
+                if (isDraft) title.current?.focus();
+                else create();
                 setShowList(false);
               }}
             >
@@ -131,44 +178,50 @@ export function Notepad({ onClose }: { onClose: () => void }) {
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1">
-          <nav
-            id="notes-sidebar"
-            aria-label="Your notes"
-            className={cn(
-              "w-full overflow-y-auto bg-neutral-950/40 p-2 md:w-60 md:border-r md:border-neutral-800",
-              !showList && "max-md:hidden",
-              !sidebarOpen && "md:hidden",
-            )}
-          >
-            {notes.map((note) => (
-              <button
-                key={note.id}
-                aria-current={note.id === active.id}
-                className="mb-1 block w-full cursor-pointer rounded-lg px-3 py-3 text-left hover:bg-white/5 aria-current:bg-blue-500/25"
-                onClick={() => {
-                  select(note);
-                  setShowList(false);
-                }}
-              >
-                <span className="block truncate text-sm font-semibold text-neutral-100">
-                  {note.title.trim() ||
-                    (note.content ? "Untitled" : "New Note")}
-                </span>
-                <span className="mt-1 flex gap-2 text-xs text-neutral-400">
-                  <span className="shrink-0 text-neutral-300">
-                    {shortDate.format(note.updatedAt)}
-                  </span>
-                  <span className="truncate">
-                    {note.content.trim() || "No additional text"}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </nav>
+        <div className="flex min-h-0 flex-1 overflow-hidden">
           <div
             className={cn(
-              "flex min-w-0 flex-1 flex-col px-6 pt-5 pb-4 md:px-9",
+              "notes-sidebar flex w-full flex-none justify-end overflow-hidden md:w-60",
+              !showList && "max-md:hidden",
+              !sidebarOpen && "md:invisible md:w-0",
+            )}
+          >
+            <nav
+              ref={list}
+              id="notes-sidebar"
+              aria-label="Your notes"
+              className="w-full flex-none overflow-y-auto bg-neutral-950/40 p-2 md:w-60 md:border-r md:border-neutral-800"
+            >
+              {notes.map((note) => (
+                <button
+                  key={note.id}
+                  aria-current={note.id === active.id}
+                  className="mb-1 block w-full cursor-pointer rounded-lg px-3 py-3 text-left hover:bg-white/5 aria-current:bg-blue-500/25 motion-safe:transition-colors"
+                  onClick={() => {
+                    select(note);
+                    setShowList(false);
+                  }}
+                >
+                  <span className="block truncate text-sm font-semibold text-neutral-100">
+                    {note.title.trim() ||
+                      (note.content ? "Untitled" : "New Note")}
+                  </span>
+                  <span className="mt-1 flex gap-2 text-xs text-neutral-400">
+                    <span className="shrink-0 text-neutral-300">
+                      {shortDate.format(note.updatedAt)}
+                    </span>
+                    <span className="truncate">
+                      {note.content.trim() || "No additional text"}
+                    </span>
+                  </span>
+                </button>
+              ))}
+            </nav>
+          </div>
+          <div
+            key={active.id}
+            className={cn(
+              "note-editor flex min-w-0 flex-1 flex-col px-6 pt-5 pb-4 md:px-9",
               showList && "max-md:hidden",
             )}
           >
@@ -176,7 +229,6 @@ export function Notepad({ onClose }: { onClose: () => void }) {
               {timestamp.format(active.updatedAt)}
             </p>
             <input
-              key={`title-${active.id}`}
               ref={title}
               aria-label="Note title"
               placeholder="Title"
@@ -192,7 +244,6 @@ export function Notepad({ onClose }: { onClose: () => void }) {
             />
             <textarea
               ref={body}
-              key={active.id}
               aria-label="Note body"
               placeholder="Start writing…"
               value={active.content}

@@ -43,14 +43,66 @@ body:has(dialog[open]) {
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .notepad[open] {
-    animation: open-notes 180ms ease-out;
+  .notepad {
+    --notes-ease: cubic-bezier(0.2, 0, 0, 1);
+    transition:
+      opacity 200ms ease-out,
+      transform 240ms var(--notes-ease);
   }
 
-  @keyframes open-notes {
+  .notepad::backdrop {
+    transition: opacity 200ms ease-out;
+  }
+
+  .notepad[inert] {
+    opacity: 0;
+    transform: translateY(6px) scale(0.985);
+    transition-duration: 160ms;
+  }
+
+  .notepad[inert]::backdrop {
+    opacity: 0;
+    transition-duration: 160ms;
+  }
+
+  @starting-style {
+    .notepad[open] {
+      opacity: 0;
+      transform: translateY(10px) scale(0.975);
+    }
+
+    .notepad[open]::backdrop {
+      opacity: 0;
+    }
+  }
+
+  .note-editor {
+    animation: show-note 180ms var(--notes-ease);
+  }
+
+  @keyframes show-note {
     from {
       opacity: 0;
-      transform: translateY(6px) scale(0.99);
+      transform: translateX(var(--note-offset, 5px));
+    }
+  }
+
+  @media (width >= 48rem) {
+    .notes-sidebar {
+      transition:
+        width 240ms var(--notes-ease),
+        visibility 240ms;
+    }
+  }
+
+  @media (width < 48rem) {
+    .notes-sidebar {
+      --note-offset: -16px;
+      animation: show-note 200ms var(--notes-ease);
+    }
+
+    .note-editor {
+      --note-offset: 16px;
     }
   }
 }

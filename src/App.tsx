@@ -24,7 +24,7 @@ function App() {
           />
           <span
             aria-hidden="true"
-            className="pointer-events-none absolute right-0 bottom-full mb-1 w-max rounded-md bg-neutral-800 px-2.5 py-1.5 text-xs text-neutral-200 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+            className="pointer-events-none absolute right-0 bottom-full mb-1 w-max rounded-md bg-neutral-800 px-2.5 py-1.5 text-xs text-neutral-200 opacity-0 motion-safe:transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
           >
             jot something down
           </span>
